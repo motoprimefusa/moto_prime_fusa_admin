@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:moto_prime_fusa_admin/services/database_service.dart';
 import 'package:moto_prime_fusa_admin/models/user_model.dart';
+import 'package:moto_prime_fusa_admin/services/storage_service.dart';
 
 import 'firebase_options.dart';
 
@@ -61,6 +62,9 @@ class MyApp extends StatelessWidget {
           create: (_) => BusinessService(),
         ),
         // ---------------------------------
+        Provider<StorageService>(
+          create: (_) => StorageService(),
+        ),
         
         StreamProvider<User?>(
           create: (context) => context.read<AuthService>().authStateChanges,

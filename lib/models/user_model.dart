@@ -20,7 +20,7 @@ class UserModel {
   });
 
   // Convertir un UserModel a un mapa (para subir a Firestore)
-  Map<String, dynamic> toMap() {
+  Map<String, dynamic> toJson() {
     return {
       'uid': uid,
       'email': email,

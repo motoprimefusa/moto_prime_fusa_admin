@@ -12,7 +12,7 @@ class DatabaseService {
   DatabaseService() {
     _usersRef = _db.collection('users').withConverter<UserModel>(
           fromFirestore: (snapshot, _) => UserModel.fromSnapshot(snapshot),
-          toFirestore: (user, _) => user.toMap(),
+          toFirestore: (user, _) => user.toJson(),
         );
   }
 
@@ -43,7 +43,7 @@ class DatabaseService {
 
   // Actualizar un usuario existente (el que usa el modal)
   Future<void> updateUser(UserModel user) {
-    return _usersRef.doc(user.uid).update(user.toMap());
+    return _usersRef.doc(user.uid).update(user.toJson());
   }
 
   // Eliminar un usuario de Firestore (NO de Auth)

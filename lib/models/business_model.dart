@@ -1,34 +1,91 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+// --- Sub-modelo para los horarios ---
+class ScheduleDay {
+  final bool isOpen;
+  final String open;  // "HH:mm"
+  final String close; // "HH:mm"
+
+  ScheduleDay({this.isOpen = false, this.open = "09:00", this.close = "18:00"});
+
+  Map<String, dynamic> toJson() => {'isOpen': isOpen, 'open': open, 'close': close};
+
+  factory ScheduleDay.fromMap(Map<String, dynamic> map) {
+    return ScheduleDay(
+      isOpen: map['isOpen'] ?? false,
+      open: map['open'] ?? "09:00",
+      close: map['close'] ?? "18:00",
+    );
+  }
+}
+// --- Fin Sub-modelo ---
+
 class BusinessModel {
-  final String uid; // ID del documento
-  final String authUid; // ID del usuario de Auth (para el login del comercio)
-  String name;
-  String description;
-  String businessType;
-  GeoPoint location;
-  List<String> imageUrls;
-  bool isVisible;
-  bool isPrivileged;
-  double averageRating; // Promedio de calificaciones
+  // --- USAMOS 'id' PARA EL ID DEL DOCUMENTO ---
+  final String id; 
+  final String authUid;
+  final String name;
+  final String description;
+  final String businessType;
+  final GeoPoint location;
+  final List<String> imageUrls;
+  final bool isVisible;
+  final bool isPrivileged;
+  final double averageRating;
+  final bool isTemporarilyClosed;
+  final Map<String, ScheduleDay> schedule;
 
   BusinessModel({
-    required this.uid,
+    required this.id,
     required this.authUid,
     required this.name,
-    required this.description,
+    this.description = '',
     required this.businessType,
     required this.location,
-    required this.imageUrls,
+    this.imageUrls = const [],
     this.isVisible = true,
     this.isPrivileged = false,
     this.averageRating = 0.0,
-  });
+    this.isTemporarilyClosed = false,
+    Map<String, ScheduleDay>? schedule,
+  }) : schedule = schedule ?? defaultSchedule(); // Asignar horario por defecto
 
-  // Convertir a Map para Firestore
-  Map<String, dynamic> toMap() {
+  static Map<String, ScheduleDay> defaultSchedule() {
+    const days = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
+    return { for (var day in days) day: ScheduleDay() };
+  }
+
+  factory BusinessModel.fromSnapshot(DocumentSnapshot doc) {
+    Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
+    
+    // Lógica para deserializar el horario
+    Map<String, ScheduleDay> scheduleMap = defaultSchedule();
+    if (data['schedule'] != null) {
+      final scheduleData = data['schedule'] as Map<String, dynamic>;
+      scheduleMap = scheduleData.map((key, value) {
+        return MapEntry(key, ScheduleDay.fromMap(value as Map<String, dynamic>));
+      });
+    }
+
+    return BusinessModel(
+      // --- USAMOS doc.id ---
+      id: doc.id, 
+      authUid: data['authUid'] ?? '',
+      name: data['name'] ?? '',
+      description: data['description'] ?? '',
+      businessType: data['businessType'] ?? '',
+      location: data['location'] ?? const GeoPoint(0, 0),
+      imageUrls: List<String>.from(data['imageUrls'] ?? []),
+      isVisible: data['isVisible'] ?? true,
+      isPrivileged: data['isPrivileged'] ?? false,
+      averageRating: (data['averageRating'] ?? 0.0).toDouble(),
+      isTemporarilyClosed: data['isTemporarilyClosed'] ?? false,
+      schedule: scheduleMap,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
     return {
-      'uid': uid, // Guardamos el ID también en el documento
       'authUid': authUid,
       'name': name,
       'description': description,
@@ -38,23 +95,8 @@ class BusinessModel {
       'isVisible': isVisible,
       'isPrivileged': isPrivileged,
       'averageRating': averageRating,
+      'isTemporarilyClosed': isTemporarilyClosed,
+      'schedule': schedule.map((key, value) => MapEntry(key, value.toJson())),
     };
-  }
-
-  // Crear desde un DocumentSnapshot de Firestore
-  factory BusinessModel.fromSnapshot(DocumentSnapshot doc) {
-    Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-    return BusinessModel(
-      uid: doc.id, // Usamos el ID del snapshot
-      authUid: data['authUid'] ?? '',
-      name: data['name'] ?? '',
-      description: data['description'] ?? '',
-      businessType: data['businessType'] ?? '',
-      location: data['location'] ?? const GeoPoint(0, 0), // GeoPoint
-      imageUrls: List<String>.from(data['imageUrls'] ?? []),
-      isVisible: data['isVisible'] ?? true,
-      isPrivileged: data['isPrivileged'] ?? false,
-      averageRating: (data['averageRating'] ?? 0.0).toDouble(),
-    );
   }
 }

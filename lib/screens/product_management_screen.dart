@@ -1,32 +1,58 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart'; // <-- 1. Importar el paquete
+import 'package:intl/intl.dart';
 import 'package:moto_prime_fusa_admin/models/business_model.dart';
 import 'package:moto_prime_fusa_admin/models/product_model.dart';
 import 'package:moto_prime_fusa_admin/services/business_service.dart';
 import 'package:moto_prime_fusa_admin/widgets/edit_product_modal.dart';
 import 'package:provider/provider.dart';
 
-class ProductManagementScreen extends StatelessWidget {
+class ProductManagementScreen extends StatefulWidget {
   final BusinessModel business;
 
   const ProductManagementScreen({super.key, required this.business});
 
   @override
-  Widget build(BuildContext context) {
-    final businessService = context.read<BusinessService>();
-    final Color brandOrange = Theme.of(context).colorScheme.primary;
+  State<ProductManagementScreen> createState() => _ProductManagementScreenState();
+}
 
-    // --- 2. Crear el formateador de números ---
-    // Usamos el locale 'es' (español) que usa '.' como separador de miles.
-    final numberFormatter = NumberFormat.decimalPattern('es');
-    // ------------------------------------------
+class _ProductManagementScreenState extends State<ProductManagementScreen> {
+  late List<String> _productTypes;
+  late StreamSubscription _typesSubscription;
+  final NumberFormat _numberFormatter = NumberFormat.decimalPattern('es');
+
+  @override
+  void initState() {
+    super.initState();
+    _productTypes = [];
+    final businessService = context.read<BusinessService>();
+    _typesSubscription = businessService.streamProductTypes(widget.business.id).listen((types) {
+      if (mounted) {
+        setState(() {
+          _productTypes = types;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _typesSubscription.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final businessService = context.watch<BusinessService>();
+    final brandColor = Theme.of(context).colorScheme.primary;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text("Productos de ${business.name}"),
+        title: Text("Productos de ${widget.business.name}"),
       ),
       body: StreamBuilder<List<ProductModel>>(
-        stream: businessService.streamProducts(business.uid),
+        // --- LLAMADA CORREGIDA ---
+        stream: businessService.streamProducts(widget.business.id),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
@@ -37,94 +63,66 @@ class ProductManagementScreen extends StatelessWidget {
           if (!snapshot.hasData || snapshot.data!.isEmpty) {
             return const Center(
               child: Text(
-                "Este comercio no tiene productos.\nPresiona '+' para añadir el primero.",
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 16, color: Colors.grey),
-                ),
+                "No hay productos registrados.",
+                style: TextStyle(color: Colors.grey, fontSize: 16),
+              ),
             );
           }
 
-          List<ProductModel> products = snapshot.data!;
+          final List<ProductModel> products = snapshot.data!;
 
           return ListView.builder(
-            padding: const EdgeInsets.all(16.0),
             itemCount: products.length,
             itemBuilder: (context, index) {
-              ProductModel product = products[index];
-              bool onDiscount = (product.discountPrice ?? 0) > 0;
-              bool isRestaurant = business.businessType == "restaurante";
-
+              final ProductModel product = products[index];
               return Card(
-                elevation: 3.0,
-                margin: const EdgeInsets.symmetric(vertical: 8.0),
-                color: product.isVisible ? Colors.white : Colors.grey[200],
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundImage: (product.imageUrl.isNotEmpty && product.imageUrl.startsWith('http'))
-                      ? NetworkImage(product.imageUrl)
-                      : null,
-                    child: (product.imageUrl.isEmpty || !product.imageUrl.startsWith('http'))
-                      ? const Icon(Icons.fastfood)
-                      : null,
+                    backgroundImage: (product.imageUrl.isNotEmpty
+                            ? NetworkImage(product.imageUrl)
+                            : const AssetImage('assets/images/logo.png'))
+                        as ImageProvider,
+                    onBackgroundImageError: (exception, stackTrace) {},
                   ),
-                  title: Text(
-                    "${index + 1}. ${product.name}",
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      decoration: product.isVisible ? null : TextDecoration.lineThrough,
-                    ),
-                  ),
-                  subtitle: Text(product.productType),
+                  title: Text(product.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(product.productType, style: TextStyle(color: brandColor)),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // --- 3. Aplicar el formateador a los precios ---
-                      if (onDiscount)
-                        Text(
-                          // Antes: "\$${product.priceNormal.toStringAsFixed(0)}"
-                          "\$ ${numberFormatter.format(product.priceNormal)}", // <-- MODIFICADO
-                          style: const TextStyle(
-                            color: Colors.grey,
-                            decoration: TextDecoration.lineThrough,
-                          ),
-                        ),
-                      const SizedBox(width: 4),
-                      Text(
-                        // Antes: onDiscount ? "\$${product.discountPrice!...}" : "\$${product.priceNormal...}"
-                        onDiscount
-                            ? "\$ ${numberFormatter.format(product.discountPrice!)}" // <-- MODIFICADO
-                            : "\$ ${numberFormatter.format(product.priceNormal)}",   // <-- MODIFICADO
-                        style: TextStyle(
-                          color: onDiscount ? Colors.red : brandOrange,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
+                      // --- LÓGICA DE PRECIO CON DESCUENTO ---
+                      _buildPrice(context, product),
+                      const SizedBox(width: 16),
+                      Chip(
+                        label: Text(product.isVisible ? "Visible" : "Oculto"),
+                        backgroundColor: product.isVisible ? Colors.green[100] : Colors.grey[200],
+                        labelStyle: TextStyle(
+                          color: product.isVisible ? Colors.green[800] : Colors.grey[600],
                         ),
                       ),
-                      if (isRestaurant && product.priceCombo != null)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 8.0),
-                          child: Chip(
-                            // Antes: "Combo: \$${product.priceCombo!...}"
-                            label: Text("Combo: \$ ${numberFormatter.format(product.priceCombo!)}"), // <-- MODIFICADO
-                            backgroundColor: brandOrange.withOpacity(0.1),
-                            labelStyle: TextStyle(color: brandOrange),
-                            padding: EdgeInsets.zero,
-                          ),
-                        ),
-
-                      // --- Botones (se mantienen igual) ---
+                      const SizedBox(width: 8),
                       IconButton(
-                        icon: Icon(Icons.edit, color: Colors.grey[700]),
-                        tooltip: "Editar Producto",
+                        icon: Icon(Icons.edit, color: brandColor),
                         onPressed: () {
-                          _showEditProductModal(context, businessService, business.uid, product: product);
+                          // --- LLAMADA CORREGIDA ---
+                          _showEditProductModal(
+                            context,
+                            businessService,
+                            widget.business.id,
+                            product: product
+                          );
                         },
                       ),
                       IconButton(
-                        icon: const Icon(Icons.delete, color: Colors.red),
-                        tooltip: "Eliminar Producto",
+                        icon: const Icon(Icons.delete_outline, color: Colors.red),
                         onPressed: () {
-                          _showDeleteConfirmation(context, businessService, business.uid, product);
+                          // --- LLAMADA CORREGIDA ---
+                          _showDeleteConfirmation(
+                            context, 
+                            businessService, 
+                            widget.business.id, 
+                            product
+                          );
                         },
                       ),
                     ],
@@ -135,60 +133,91 @@ class ProductManagementScreen extends StatelessWidget {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: FloatingActionButton.extended(
         onPressed: () {
-          _showEditProductModal(context, businessService, business.uid);
+          // --- LLAMADA CORREGIDA ---
+          _showEditProductModal(
+            context,
+            businessService,
+            widget.business.id,
+            product: null // Es "Crear"
+          );
         },
-        tooltip: "Nuevo Producto",
-        child: const Icon(Icons.add_shopping_cart),
+        icon: const Icon(Icons.add),
+        label: const Text("Nuevo Producto"),
       ),
     );
   }
 
-  void _showEditProductModal(BuildContext context, BusinessService businessService, String businessUid, {ProductModel? product}) {
-     showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (BuildContext dialogContext) {
-        return Dialog(
-          insetPadding: EdgeInsets.all(MediaQuery.of(context).size.width * 0.1),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 600),
-            child: EditProductModal(
-              businessService: businessService,
-              businessUid: businessUid,
-              product: product,
-              isRestaurant: business.businessType == "restaurante",
+  // --- WIDGET AUXILIAR PARA PRECIO ---
+  Widget _buildPrice(BuildContext context, ProductModel product) {
+    if (product.discountPrice != null && product.discountPrice! > 0) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            "\$ ${_numberFormatter.format(product.priceNormal)}",
+            style: const TextStyle(
+              decoration: TextDecoration.lineThrough,
+              color: Colors.grey,
+              fontSize: 12,
             ),
           ),
-        );
-      },
+          Text(
+            "\$ ${_numberFormatter.format(product.discountPrice)}",
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Theme.of(context).colorScheme.primary,
+              fontSize: 16,
+            ),
+          ),
+        ],
+      );
+    } else {
+      return Text(
+        "\$ ${_numberFormatter.format(product.priceNormal)}",
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+      );
+    }
+  }
+
+
+  // --- LLAMADAS CORREGIDAS ---
+  void _showEditProductModal(BuildContext context, BusinessService businessService, String businessId, {ProductModel? product}) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => EditProductModal(
+        product: product,
+        businessId: businessId,
+        businessService: businessService,
+        productTypes: _productTypes,
+        isRestaurant: widget.business.businessType == 'restaurante',
+      ),
     );
   }
 
-  void _showDeleteConfirmation(BuildContext context, BusinessService businessService, String businessUid, ProductModel product) {
+  void _showDeleteConfirmation(BuildContext context, BusinessService businessService, String businessId, ProductModel product) {
     showDialog(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          title: const Text("Confirmar Eliminación"),
-          content: Text("¿Estás seguro de que deseas eliminar ${product.name}? Esta acción no se puede deshacer."),
-          actions: [
-            TextButton(
-              child: const Text("Cancelar"),
-              onPressed: () => Navigator.of(dialogContext).pop(),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
-              child: const Text("Eliminar"),
-              onPressed: () {
-                businessService.deleteProduct(businessUid, product.uid);
-                Navigator.of(dialogContext).pop();
-              },
-            ),
-          ],
-        );
-      },
+      builder: (context) => AlertDialog(
+        title: const Text("Confirmar Eliminación"),
+        content: Text("¿Estás seguro de que deseas eliminar el producto '${product.name}'?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text("Cancelar"),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              businessService.deleteProduct(businessId, product.id);
+              Navigator.of(context).pop();
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text("Eliminar"),
+          ),
+        ],
+      ),
     );
   }
 }
